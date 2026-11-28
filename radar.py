@@ -1,3 +1,8 @@
+"""Radar de milhas do Nelson.
+
+Lê feeds de sites de promoção, filtra pelo que importa e avisa no Telegram.
+Só usa a biblioteca padrão do Python.
+"""
 import html
 import json
 import os
@@ -8,16 +13,28 @@ import xml.etree.ElementTree as ET
 TOKEN = os.environ["TELEGRAM_TOKEN"]
 CHAT = os.environ["TELEGRAM_CHAT_ID"]
 
-LIMITE_BOM = 25.0
-LIMITE_EXCELENTE = 23.0
-BONUS_MIN = 100
+# --- Ajuste aqui ---------------------------------------------------------
+LIMITE_BOM = 25.0          # R$ por milheiro: abaixo disso, avisa
+LIMITE_EXCELENTE = 23.0    # R$ por milheiro: abaixo disso, avisa como excelente
+BONUS_MIN = 100            # % de bônus de transferência: a partir disso, avisa
 PROGRAMAS = ["latam pass", "smiles", "azul", "esfera"]
-DESTINOS = []
+PRECO_PASSAGEM_MAX = 3000  # R$: passagem até esse valor para os destinos abaixo
+DESTINOS = [
+    "europa", "ásia", "asia", "lisboa", "porto", "madri", "barcelona", "paris", "londres",
+    "roma", "milão", "veneza", "amsterdã", "bruxelas", "berlim", "frankfurt", "munique",
+    "zurique", "genebra", "viena", "praga", "budapeste", "varsóvia", "atenas", "istambul",
+    "dublin", "edimburgo", "copenhague", "estocolmo", "oslo", "helsinque", "reykjavik",
+    "portugal", "espanha", "frança", "itália", "inglaterra", "alemanha", "grécia", "turquia",
+    "tóquio", "osaka", "seul", "pequim", "xangai", "hong kong", "taipé", "bangkok", "phuket",
+    "singapura", "bali", "kuala lumpur", "hanói", "ho chi minh", "manila", "dubai", "abu dhabi",
+    "doha", "délhi", "mumbai", "japão", "coreia", "tailândia", "china", "vietnã", "índia",
+]
 FEEDS = [
     "https://www.melhoresdestinos.com.br/feed",
     "https://passageirodeprimeira.com/feed/",
     "https://pontospravoar.com/feed/",
 ]
+# -------------------------------------------------------------------------
 
 ARQ = "seen.json"
 
@@ -55,6 +72,16 @@ def menor_milheiro(texto):
     return min(achados) if achados else None
 
 
+def menor_passagem(texto):
+    achados = []
+    for m in re.finditer(r"R\$\s?(\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?", texto):
+        valor = float(m.group(1).replace(".", ""))
+        perto = texto[max(0, m.start() - 40): m.end() + 40].lower()
+        if 300 <= valor <= PRECO_PASSAGEM_MAX and "milheiro" not in perto:
+            achados.append(valor)
+    return min(achados) if achados else None
+
+
 def maior_bonus(texto):
     achados = [int(x) for x in re.findall(r"(\d{2,3})\s?%\s*(?:de\s*)?b[oô]nus", texto.lower())]
     return max(achados) if achados else None
@@ -72,9 +99,13 @@ def avaliar(titulo, resumo):
         bonus = maior_bonus(texto)
         if bonus is not None and bonus >= BONUS_MIN:
             motivos.append(f"Bônus de até {bonus}%")
-    for d in DESTINOS:
-        if d.lower() in baixo and ("milha" in baixo or "passage" in baixo):
-            motivos.append(f"Destino na sua lista: {d}")
+    if "passage" in baixo or "voo" in baixo:
+        preco = menor_passagem(texto)
+        if preco is not None:
+            for d in DESTINOS:
+                if re.search(r"\b" + re.escape(d.lower()) + r"\b", baixo):
+                    motivos.append(f"Passagem para {d.title()} por R$ {preco:,.0f}".replace(",", "."))
+                    break
     return motivos
 
 
